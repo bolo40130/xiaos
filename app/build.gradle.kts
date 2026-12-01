@@ -54,5 +54,6 @@ dependencies {
     implementation("org.jsoup:jsoup:1.18.3")
     ksp("androidx.room:room-compiler:2.6.1")
 
+    testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
