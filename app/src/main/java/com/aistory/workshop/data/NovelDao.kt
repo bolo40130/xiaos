@@ -33,6 +33,12 @@ interface NovelDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertChapters(chapters: List<ChapterEntity>)
 
+    @Transaction
+    suspend fun insertWorkWithChapters(work: WorkEntity, chapters: List<ChapterEntity>) {
+        upsertWork(work)
+        upsertChapters(chapters)
+    }
+
     @Query("DELETE FROM chapters WHERE workId = :workId")
     suspend fun deleteChaptersForWork(workId: String)
 
