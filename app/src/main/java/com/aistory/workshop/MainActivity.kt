@@ -69,11 +69,12 @@ private fun NovelApp() {
                 }
                 val now = System.currentTimeMillis()
                 val id = UUID.randomUUID().toString()
-                dao.upsertWork(WorkEntity(id, parsed.title, parsed.author, sourceType = "local_import", createdAt = now, updatedAt = now))
-                dao.upsertChapters(parsed.chapters.mapIndexed { i, c ->
+                val importedWork = WorkEntity(id, parsed.title, parsed.author, sourceType = "local_import", createdAt = now, updatedAt = now)
+                val importedChapters = parsed.chapters.mapIndexed { i, c ->
                     ChapterEntity(UUID.randomUUID().toString(), id, chapterIndex = i + 1, title = c.title,
                         content = c.content, sourceType = "imported", wordCount = c.content.length, createdAt = now, updatedAt = now)
-                })
+                }
+                dao.insertWorkWithChapters(importedWork, importedChapters)
                 workId = id
                 tab = 1
                 notice = "导入成功：${parsed.title}（${parsed.chapters.size} 章）"
