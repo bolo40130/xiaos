@@ -1,6 +1,11 @@
 package com.aistory.workshop.ingest
 
+import android.net.Uri
 import org.jsoup.Jsoup
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.Charset
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
 
@@ -33,10 +38,26 @@ object NovelImporter {
 
     fun parseEpub(fileName: String, bytes: ByteArray): ImportedNovel {
         val entries = linkedMapOf<String, ByteArray>()
+        var expandedBytes = 0L
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            var entryCount = 0
             while (true) {
                 val entry = zip.nextEntry ?: break
-                if (!entry.isDirectory) entries[entry.name] = zip.readBytes()
+                entryCount++
+                require(entryCount <= 10_000) { "EPUB 文件条目异常过多" }
+                if (!entry.isDirectory) {
+                    require(!entry.name.startsWith("/") && !entry.name.split('/').contains("..")) { "EPUB 包含非法路径" }
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = zip.read(buffer)
+                        if (count < 0) break
+                        expandedBytes += count
+                        require(expandedBytes <= 150L * 1024 * 1024) { "EPUB 解压内容超过 150 MB 限制" }
+                        output.write(buffer, 0, count)
+                    }
+                    entries[entry.name] = output.toByteArray()
+                }
                 zip.closeEntry()
             }
         }
@@ -56,7 +77,9 @@ object NovelImporter {
             .findAll(opf).map { it.groupValues[1] }.toList()
         val chapters = spine.mapNotNull { id ->
             val href = items[id] ?: return@mapNotNull null
-            val path = normalizePath(if (base.isBlank()) href else "$base/$href")
+            val cleanHref = href.substringBefore('#').substringBefore('?')
+            val decodedHref = Uri.decode(cleanHref)
+            val path = normalizePath(if (base.isBlank()) decodedHref else "$base/$decodedHref")
             val html = entries[path]?.toString(Charsets.UTF_8) ?: return@mapNotNull null
             val doc = Jsoup.parse(html)
             doc.select("script,style,nav").remove()
@@ -91,6 +114,18 @@ object NovelImporter {
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
             return bytes.copyOfRange(3, bytes.size).toString(Charsets.UTF_8)
         }
-        return bytes.toString(Charsets.UTF_8)
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return bytes.copyOfRange(2, bytes.size).toString(Charsets.UTF_16LE)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return bytes.copyOfRange(2, bytes.size).toString(Charsets.UTF_16BE)
+        }
+        fun strict(charset: Charset): String = charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes)).toString()
+        return runCatching { strict(Charsets.UTF_8) }
+            .recoverCatching { strict(Charset.forName("GB18030")) }
+            .getOrElse { bytes.toString(Charsets.ISO_8859_1) }
     }
 }
